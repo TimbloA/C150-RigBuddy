@@ -9,26 +9,40 @@
 import SwiftUI
 
 struct RiggingBuddyView: View {
-    /// All athletes in the squad (same array used by AthletesListView)
+    /// All athletes & boats from the home view
     let athletes: [Athlete]
+    let boats: [Boat]
     
-    /// All available Empacher shells
-    private let boatModels = Array(DefaultRigData.empacherDefaults.keys).sorted()
-    
-    @State private var selectedBoatModel: String = ""
+    @State private var selectedBoatID: UUID?
     @State private var seatIndex: Int = 7      // default stroke
-    
-    @State private var fromAthlete: Athlete?
     @State private var toAthlete: Athlete?
     
-    private var boatSeatKey: BoatSeatKey {
-        BoatSeatKey(boatID: selectedBoatModel, seatIndex: seatIndex)
+    private var selectedBoat: Boat? {
+        guard let id = selectedBoatID else { return nil }
+        return boats.first(where: { $0.id == id })
+    }
+    
+    private var currentAthlete: Athlete? {
+        guard let boat = selectedBoat,
+              let athleteID = boat.seatAssignments[seatIndex] else { return nil }
+        return athletes.first(where: { $0.id == athleteID })
+    }
+    
+    private var boatSeatKey: BoatSeatKey? {
+        guard let boat = selectedBoat else { return nil }
+        // Use boat.name consistently with EditSeatRigView
+        return BoatSeatKey(boatID: boat.name, seatIndex: seatIndex)
     }
     
     private var changes: [RigChange] {
-        guard let fromAthlete, let toAthlete, !selectedBoatModel.isEmpty else { return [] }
+        guard
+            let key = boatSeatKey,
+            let fromAthlete = currentAthlete,
+            let toAthlete = toAthlete
+        else { return [] }
+        
         return suggestedChanges(
-            boatSeatKey: boatSeatKey,
+            boatSeatKey: key,
             from: fromAthlete,
             to: toAthlete
         )
@@ -38,13 +52,14 @@ struct RiggingBuddyView: View {
         NavigationStack {
             Form {
                 boatAndSeatSection
+                currentSeatSection
                 swapSection
                 suggestionsSection
             }
             .navigationTitle("Rigging Buddy")
             .onAppear {
-                if selectedBoatModel.isEmpty {
-                    selectedBoatModel = boatModels.first ?? "CHULA 25 C"
+                if selectedBoatID == nil {
+                    selectedBoatID = boats.first?.id
                 }
             }
         }
@@ -53,34 +68,57 @@ struct RiggingBuddyView: View {
     // MARK: - Sections
     
     private var boatAndSeatSection: some View {
-        Section(header: Text("Empacher shell & seat")) {
-            Picker("Boat", selection: $selectedBoatModel) {
-                ForEach(boatModels, id: \.self) { model in
-                    Text(model).tag(model)
+        Section(header: Text("Boat & seat")) {
+            if boats.isEmpty {
+                Text("No boats in fleet. Add boats first.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Picker("Boat", selection: $selectedBoatID) {
+                    ForEach(boats) { boat in
+                        Text(boat.name).tag(Optional(boat.id))
+                    }
                 }
-            }
-            
-            Picker("Seat", selection: $seatIndex) {
-                ForEach(0..<8, id: \.self) { index in
-                    Text(seatLabel(for: index)).tag(index)
+                
+                Picker("Seat", selection: $seatIndex) {
+                    if let boat = selectedBoat {
+                        ForEach(0..<min(8, boat.seats), id: \.self) { index in
+                            Text(seatLabel(for: index)).tag(index)
+                        }
+                    } else {
+                        ForEach(0..<8, id: \.self) { index in
+                            Text(seatLabel(for: index)).tag(index)
+                        }
+                    }
                 }
             }
         }
     }
     
+    private var currentSeatSection: some View {
+        Section(header: Text("Current assignment")) {
+            if selectedBoat == nil {
+                Text("Select a boat to see who is in each seat.")
+                    .foregroundStyle(.secondary)
+            } else if let athlete = currentAthlete {
+                HStack {
+                    Text("Current athlete")
+                    Spacer()
+                    Text(athlete.name)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("No athlete assigned to this seat in the lineup.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+    
     private var swapSection: some View {
-        Section(header: Text("Swap athletes")) {
+        Section(header: Text("Swap to")) {
             if athletes.isEmpty {
-                Text("No athletes available. Add athletes first on the Athletes tab.")
+                Text("No athletes available. Add athletes first.")
                     .foregroundStyle(.secondary)
             } else {
-                Picker("Current athlete", selection: $fromAthlete) {
-                    Text("Select…").tag(Athlete?.none)
-                    ForEach(athletes) { athlete in
-                        Text(athlete.name).tag(Athlete?.some(athlete))
-                    }
-                }
-                
                 Picker("New athlete", selection: $toAthlete) {
                     Text("Select…").tag(Athlete?.none)
                     ForEach(athletes) { athlete in
@@ -93,14 +131,14 @@ struct RiggingBuddyView: View {
     
     private var suggestionsSection: some View {
         Section(header: Text("Suggested rigging changes")) {
-            if athletes.isEmpty {
-                Text("Create athletes to see rigging suggestions.")
+            if selectedBoat == nil {
+                Text("Select a boat and seat.")
                     .foregroundStyle(.secondary)
-            } else if selectedBoatModel.isEmpty {
-                Text("Pick a boat to compare setups.")
+            } else if currentAthlete == nil {
+                Text("Assign an athlete to this seat in the lineup to compare swaps.")
                     .foregroundStyle(.secondary)
-            } else if fromAthlete == nil || toAthlete == nil {
-                Text("Select both athletes to see suggested changes.")
+            } else if toAthlete == nil {
+                Text("Select the new athlete to see suggested changes.")
                     .foregroundStyle(.secondary)
             } else if changes.isEmpty {
                 Text("No changes needed — their setups match for this shell & seat.")
@@ -144,11 +182,15 @@ struct RiggingBuddyView: View {
     let josh = Athlete(name: "Josh", id: "josh", defaultBoatModel: "CHULA 25 C")
     let barn = Athlete(name: "Barn", id: "barn", defaultBoatModel: "C150 2018")
     
-    // Tweak barn so changes show
-    var barnSetup = barn.defaultSetup
-    barnSetup.spread += 1.0
-    barnSetup.oarlockHeight += 0.5
-    barn.defaultSetup = barnSetup
+    // Demo boats with simple seat assignments
+    var boat1 = Boat(name: "C150-1", modelKey: "C150 2016", seats: 8)
+    boat1.seatAssignments[7] = "josh" // stroke
     
-    return RiggingBuddyView(athletes: [josh, barn])
+    var boat2 = Boat(name: "Chula C", modelKey: "CHULA 25 C", seats: 8)
+    boat2.seatAssignments[0] = "barn" // bow
+    
+    return RiggingBuddyView(
+        athletes: [josh, barn],
+        boats: [boat1, boat2]
+    )
 }

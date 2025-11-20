@@ -288,17 +288,17 @@ struct EditAthleteView: View {
 // MARK: - Preview
 
 #Preview {
-    // Demo data
-    let josh = Athlete(name: "Josh", id: "josh", defaultBoatModel: "CHULA 25 C")
-    let barn = Athlete(name: "Barn", id: "barn", defaultBoatModel: "C150 2018")
-    
-    var barnSetup = barn.defaultSetup
-    barnSetup.spread += 1.0
-    barn.defaultSetup = barnSetup
-    
-    // Local array for the preview
-    let demoAthletes: [Athlete] = [josh, barn]
-    
-    // Use .constant(...) to create a Binding<[Athlete]> for previews
-    return AthletesListView(athletes: .constant(demoAthletes))
+//    // Demo data
+//    let josh = Athlete(name: "Josh", id: "josh", defaultBoatModel: "CHULA 25 C")
+//    let barn = Athlete(name: "Barn", id: "barn", defaultBoatModel: "C150 2018")
+//    
+//    var barnSetup = barn.defaultSetup
+//    barnSetup.spread += 1.0
+//    barn.defaultSetup = barnSetup
+//    
+//    // Local array for the preview
+//    let demoAthletes: [Athlete] = [josh, barn]
+//    
+//    // Use .constant(...) to create a Binding<[Athlete]> for previews
+//    return AthletesListView(athletes: .constant(demoAthletes))
 }

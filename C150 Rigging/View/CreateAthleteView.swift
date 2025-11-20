@@ -6,6 +6,13 @@
 //
 
 
+import SwiftUI//
+//  CreateAthleteView.swift
+//  C150 Rigging
+//
+//  Created by Adi Timblo on 13/11/2025.
+//
+
 import SwiftUI
 
 struct CreateAthleteView: View {
@@ -24,7 +31,10 @@ struct CreateAthleteView: View {
     // Boat model used for defaults
     @State private var selectedBoatModel: String = ""
     
-    // Rig fields as text so they’re easy to edit
+    // Optional rig customisation toggle
+    @State private var customiseRig: Bool = false
+    
+    // Rig fields as text for flexible editing
     @State private var spreadText: String = ""
     @State private var inboardText: String = ""
     @State private var oarLengthText: String = ""
@@ -33,6 +43,7 @@ struct CreateAthleteView: View {
     @State private var footHeightText: String = ""
     @State private var footAngleText: String = ""
     
+    // Global angles
     private let idealReleaseAngle = 32.0
     private let idealCatchAngle = -58.0
     
@@ -58,8 +69,12 @@ struct CreateAthleteView: View {
             .onAppear {
                 if selectedBoatModel.isEmpty {
                     selectedBoatModel = availableBoatModels.first ?? "CHULA 25 C"
+                    // Pre-load rig fields so they're ready if user customises
                     applyDefaults(for: selectedBoatModel)
                 }
+            }
+            .onChange(of: name) { newName in
+                autoSuggestID(from: newName)
             }
         }
     }
@@ -69,7 +84,8 @@ struct CreateAthleteView: View {
     private var identitySection: some View {
         Section(header: Text("Identity")) {
             TextField("Name", text: $name)
-            TextField("UNI ID", text: $customID)
+            
+            TextField("UNI ID (e.g. at1234)", text: $customID)
                 .textInputAutocapitalization(.none)
                 .autocorrectionDisabled()
         }
@@ -83,38 +99,53 @@ struct CreateAthleteView: View {
                 }
             }
             .onChange(of: selectedBoatModel) { newValue in
-                applyDefaults(for: newValue)
+                // If user hasn't started customising yet, keep rig fields in sync
+                if !customiseRig {
+                    applyDefaults(for: newValue)
+                }
             }
             
-            Button("Reset to \(selectedBoatModel) defaults") {
-                applyDefaults(for: selectedBoatModel)
+            if let setup = DefaultRigData.empacherDefaults[selectedBoatModel] {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Shell defaults")
+                        .font(.subheadline.bold())
+                    Text("Spread \(setup.spread, specifier: "%.1f") cm, inboard \(setup.inboard, specifier: "%.1f") cm, oar \(setup.oarLength, specifier: "%.1f") cm, height \(setup.oarlockHeight, specifier: "%.1f") cm")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
     
     private var rigSection: some View {
-        Section(header: Text("Default rig setup")) {
-            rigFieldRow(title: "Spread (cm)", text: $spreadText)
-            rigFieldRow(title: "Inboard (cm)", text: $inboardText)
-            rigFieldRow(title: "Oar length (cm)", text: $oarLengthText)
-            rigFieldRow(title: "Oarlock height (cm)", text: $oarlockHeightText)
-            rigFieldRow(title: "Pin pitch (°)", text: $pinPitchText)
-            rigFieldRow(title: "Footstretcher height (cm)", text: $footHeightText)
-            rigFieldRow(title: "Footstretcher angle (°)", text: $footAngleText)
+        Section(
+            header: Text("Default rig setup"),
+            footer: Text("Leave this off to use the shell defaults above. Turn on to give this athlete a personal baseline rig.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        ) {
+            Toggle("Customise rig from shell defaults", isOn: $customiseRig)
+                .onChange(of: customiseRig) { isOn in
+                    if isOn {
+                        // When user first toggles on, ensure fields are populated from defaults
+                        applyDefaults(for: selectedBoatModel)
+                    }
+                }
             
-//            HStack {
-//                Text("Release angle (global)")
-//                Spacer()
-//                Text("\(idealReleaseAngle, specifier: "%.0f")°")
-//                    .foregroundStyle(.secondary)
-//            }
-//            
-//            HStack {
-//                Text("Catch angle (global)")
-//                Spacer()
-//                Text("\(idealCatchAngle, specifier: "%.0f")°")
-//                    .foregroundStyle(.secondary)
-//            }
+            if customiseRig {
+                rigFieldRow(title: "Spread (cm)", text: $spreadText)
+                rigFieldRow(title: "Inboard (cm)", text: $inboardText)
+                rigFieldRow(title: "Oar length (cm)", text: $oarLengthText)
+                rigFieldRow(title: "Oarlock height (cm)", text: $oarlockHeightText)
+                rigFieldRow(title: "Pin pitch (°)", text: $pinPitchText)
+                rigFieldRow(title: "Footstretcher height (cm)", text: $footHeightText)
+                rigFieldRow(title: "Footstretcher angle (°)", text: $footAngleText)
+                
+                Button("Reset rig to \(selectedBoatModel) defaults") {
+                    applyDefaults(for: selectedBoatModel)
+                }
+                .font(.footnote)
+            }
         }
     }
     
@@ -122,11 +153,10 @@ struct CreateAthleteView: View {
         HStack {
             Text(title)
             Spacer()
-            TextField("",
-                      text: text)
-            .multilineTextAlignment(.trailing)
-            .keyboardType(.decimalPad)
-            .frame(maxWidth: 120)
+            TextField("", text: text)
+                .multilineTextAlignment(.trailing)
+                .keyboardType(.decimalPad)
+                .frame(maxWidth: 120)
         }
     }
     
@@ -150,32 +180,67 @@ struct CreateAthleteView: View {
     }
     
     private func formatted(_ value: Double) -> String {
-        if value == floor(value) {
-            return String(format: "%.0f", value)
-        } else {
-            return String(format: "%.2f", value)
-        }
+        let intVal = Int(value)
+        return value == Double(intVal) ? "\(intVal)" : String(format: "%.2f", value)
+    }
+    
+    private func doubleOrDefault(_ text: String, fallback: Double) -> Double {
+        Double(text) ?? fallback
+    }
+    
+    private func autoSuggestID(from name: String) {
+        // Only suggest if user hasn't typed one yet
+        guard customID.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+        
+        // Simple suggestion: lowercased, no spaces
+        let suggestion = trimmed
+            .components(separatedBy: .whitespaces)
+            .joined()
+            .lowercased()
+        
+        customID = suggestion
     }
     
     private func createAthlete() {
         guard canCreate else { return }
         
-        // Get the boat defaults as a fallback
-        let base = DefaultRigData.empacherDefaults[selectedBoatModel]
-        
-        let setup = RigSetup(
-            spread: Double(spreadText) ?? base?.spread ?? 83.0,
-            inboard: Double(inboardText) ?? base?.inboard ?? 113.0,
-            oarLength: Double(oarLengthText) ?? base?.oarLength ?? 372.0,
-            oarlockHeight: Double(oarlockHeightText) ?? base?.oarlockHeight ?? 16.0,
-            pinPitch: Double(pinPitchText) ?? base?.pinPitch ?? 1.0,
-            footHeight: Double(footHeightText) ?? base?.footHeight ?? 15.0,
-            footAngle: Double(footAngleText) ?? base?.footAngle ?? 40.0,
+        // Base from shell defaults (or generic)
+        let base = DefaultRigData.empacherDefaults[selectedBoatModel] ?? RigSetup(
+            spread: 83.0,
+            inboard: 113.0,
+            oarLength: 372.0,
+            oarlockHeight: 16.0,
+            pinPitch: 1.0,
+            footHeight: 15.0,
+            footAngle: 40.0,
             releaseAngle: idealReleaseAngle,
             targetCatchAngle: idealCatchAngle
         )
         
-        let athlete = Athlete(name: name, id: customID, defaultBoatModel: selectedBoatModel)
+        var setup = base
+        
+        if customiseRig {
+            setup.spread = doubleOrDefault(spreadText, fallback: base.spread)
+            setup.inboard = doubleOrDefault(inboardText, fallback: base.inboard)
+            setup.oarLength = doubleOrDefault(oarLengthText, fallback: base.oarLength)
+            setup.oarlockHeight = doubleOrDefault(oarlockHeightText, fallback: base.oarlockHeight)
+            setup.pinPitch = doubleOrDefault(pinPitchText, fallback: base.pinPitch)
+            setup.footHeight = doubleOrDefault(footHeightText, fallback: base.footHeight)
+            setup.footAngle = doubleOrDefault(footAngleText, fallback: base.footAngle)
+        }
+        
+        // Ensure global angles set
+        setup.releaseAngle = idealReleaseAngle
+        setup.targetCatchAngle = idealCatchAngle
+        
+        var athlete = Athlete(
+            name: name,
+            id: customID,
+            defaultBoatModel: selectedBoatModel
+        )
         athlete.defaultSetup = setup
         
         onCreate(athlete)
@@ -195,3 +260,4 @@ struct CreateAthleteView: View {
         }
     )
 }
+
